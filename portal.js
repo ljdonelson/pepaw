@@ -313,4 +313,48 @@ PP.createLocalFamily = (name,pin) => {
   saveLocal(fam,{kids:[],rounds:[],time:[],extra:[],pin:PP.hash(pin),emails:""});
   return fam;
 };
+
+/* ---------- voice: choose the clearest voice on this device ---------- */
+const NOVELTY=/Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Fred|Kathy|Grandma|Grandpa|Eddy|Flo|Reed|Rocko|Sandy|Shelley/i;
+PP.SPEEDS = {slow:0.8, normal:1, fast:1.15};
+PP.voiceList = () => {
+  if(!("speechSynthesis" in window)) return [];
+  return speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang) && !NOVELTY.test(v.name));
+};
+function voiceScore(v){
+  const n=v.name, us=/en[-_]US/i.test(v.lang);
+  let s = us ? 20 : 5;
+  if(/Google US English/i.test(n)) s+=100;
+  else if(/Premium/i.test(n)) s+=95;
+  else if(/Natural/i.test(n)) s+=90;
+  else if(/Enhanced/i.test(n)) s+=85;
+  else if(/Google/i.test(n)) s+=60;
+  else if(/Ava|Zoe|Allison|Evan|Nathan|Jenny|Aria|Guy|Michelle/i.test(n)) s+=50;
+  else if(/Samantha/i.test(n)) s+=30;
+  return s;
+}
+PP.voice = () => {
+  const vs=PP.voiceList(), saved=LS.get("pp_voice",null);
+  return (saved && vs.find(v=>v.name===saved)) || vs.slice().sort((a,b)=>voiceScore(b)-voiceScore(a))[0] || null;
+};
+PP.speed = () => PP.SPEEDS[LS.get("pp_speed","normal")] || 1;
+let speakTimer=null;
+/* speak one or more phrases in order, with a pause between them */
+PP.speak = (parts, rate, gap) => {
+  if(!("speechSynthesis" in window)) return;
+  parts = Array.isArray(parts) ? parts : [parts];
+  speechSynthesis.cancel(); clearTimeout(speakTimer);
+  const v=PP.voice(), r=(rate||0.9)*PP.speed();
+  let i=0;
+  const next=()=>{
+    if(i>=parts.length) return;
+    const u=new SpeechSynthesisUtterance(parts[i++]);
+    u.rate=r; u.lang=(v&&v.lang)||"en-US"; try{ if(v) u.voice=v; }catch(e){}
+    u.onend=()=>{ speakTimer=setTimeout(next, gap||700); };
+    speechSynthesis.speak(u);
+  };
+  speakTimer=setTimeout(next,60);   // a short wait avoids a Chrome bug after cancel()
+};
+PP.stopSpeaking = () => { clearTimeout(speakTimer); if("speechSynthesis" in window) speechSynthesis.cancel(); };
+if("speechSynthesis" in window){ speechSynthesis.getVoices(); speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged",()=>{}); }
 })();

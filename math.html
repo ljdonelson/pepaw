@@ -228,7 +228,7 @@ document.querySelectorAll(".chips[data-key]").forEach(box=>{ const key=box.datas
 
 /* ---------- speech ---------- */
 const canSpeak="speechSynthesis" in window;
-function speak(t){ if(!canSpeak) return; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.rate=.85; u.lang="en-US"; speechSynthesis.speak(u); }
+function speak(t){ if(canSpeak) window.PePaw.speak(t,0.85); }
 const sayText=q=>(q.say||q.q).replace(/\u00D7/g," times ").replace(/\u00F7/g," divided by ").replace(/\u2212/g," minus ").replace(/= \?/," equals what?").replace(/\?\//g,"what over ").replace(/\//g," over ");
 $("sayBtn").onclick=()=>speak(sayText(cur));
 $("sayBtn").classList.toggle("hidden",!canSpeak);

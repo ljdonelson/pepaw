@@ -424,22 +424,10 @@ const unitOf = wk => UNITS.find(u=>u.week===wk);
 
 /* ---------- speech ---------- */
 const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
-let voice=null;
-function pickVoice(){
-  if(!canSpeak) return;
-  const vs=speechSynthesis.getVoices().filter(v=>/^en(-|_)?US/i.test(v.lang)||/^en$/i.test(v.lang));
-  const pref=["Samantha","Google US English","Microsoft Jenny","Microsoft Aria","Microsoft Zira","Allison","Ava","Karen"];
-  voice = pref.map(p=>vs.find(v=>v.name.includes(p))).find(Boolean) || vs.find(v=>v.localService) || vs[0] || null;
-}
-if(canSpeak){ pickVoice(); speechSynthesis.onvoiceschanged=pickVoice; }
-function speak(text,rate){
-  if(!canSpeak) return;
-  speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(text); u.rate=rate||0.85; u.lang="en-US"; if(voice) u.voice=voice;
-  speechSynthesis.speak(u);
-}
-const sayWord = it => speak((it.say||it.w).replace("'", "\u2019"),0.75);
-const saySentence = it => speak(it.s,0.9);
+function speak(text,rate){ if(canSpeak) window.PePaw.speak(text,rate); }
+const wordText = it => (it.say||it.w).replace("'", "\u2019");
+const sayWord = it => window.PePaw.speak([wordText(it), wordText(it)], 0.8, 900);   // said twice, with a pause
+const saySentence = it => window.PePaw.speak(it.s, 0.9);
 
 /* ---------- settings ---------- */
 const settings = Object.assign({mode:"hear",count:"20",weeks:ACTIVE.map(u=>u.week),parts:[...PART_GROUPS]}, LS.get("spl_settings",{}));
@@ -721,7 +709,7 @@ $("nextBtn").onclick=()=>{ idx++; ask(); };
 
 function stars(p){ return p>=90?"&#11088;&#11088;&#11088;":p>=70?"&#11088;&#11088;":p>=40?"&#11088;":""; }
 function finish(){
-  if(canSpeak) speechSynthesis.cancel();
+  window.PePaw.stopSpeaking();
   const pct=total?Math.round(100*score/total):0;
   $("resTitle").textContent = pct===100?"Perfect! Every word right!":pct>=80?"Great job!":pct>=50?"Good work, keep practicing!":"Keep going, you are learning!";
   $("resScore").textContent=score+" / "+total+"  ("+pct+"%)";
@@ -742,7 +730,7 @@ function finish(){
 }
 $("practiceMissedBtn").onclick=()=>{ const seen={}, ws=missedItems.filter(x=>{ const k=(x.g||"")+x.w; if(seen[k]) return false; seen[k]=1; return true; }).map(x=>({...x,retry:false})); start(ws,lastMode); };
 $("playAgainBtn").onclick=()=>start(lastSource,lastMode);
-document.querySelectorAll("[data-home]").forEach(b=>b.onclick=()=>{ if(canSpeak) speechSynthesis.cancel(); refreshPlayers(); show("setup"); });
+document.querySelectorAll("[data-home]").forEach(b=>b.onclick=()=>{ window.PePaw.stopSpeaking(); refreshPlayers(); show("setup"); });
 $("startBtn").onclick=()=>{ LS.setRaw("scm_name",playerName()); start(null); };
 
 /* ---------- scoreboard ---------- */

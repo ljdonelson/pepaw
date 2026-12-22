@@ -139,7 +139,7 @@
   <section id="vAdmin" class="panel hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">&#128273; Grown-ups: <span id="aFam"></span></h2><button class="btn light small" id="adminDone">Done</button></div>
     <div class="tabs" id="aTabs" style="margin-top:14px">
-      <button data-t="kids" class="on">Children</button><button data-t="today">Time Today</button><button data-t="reports">Reports</button><button data-t="family">Family</button>
+      <button data-t="kids" class="on">Children</button><button data-t="today">Time Today</button><button data-t="reports">Reports</button><button data-t="voice">Voice</button><button data-t="family">Family</button>
     </div>
 
     <div id="tKids">
@@ -183,6 +183,16 @@
         <button class="btn small" id="rGo">Show Report</button>
       </div>
       <div id="rOut" style="margin-top:12px"></div>
+    </div>
+
+    <div id="tVoice" class="hidden">
+      <p>Choose the voice that reads words and math problems aloud on <b>this device</b>. Voices marked Premium, Enhanced, Natural, or Google are usually the clearest.</p>
+      <label class="f" for="vSel">Voice</label><select id="vSel" style="max-width:100%"></select>
+      <label class="f">Speed</label>
+      <div class="tabs" id="vSpeed" style="margin:0"><button data-s="slow">Slow</button><button data-s="normal">Normal</button><button data-s="fast">Fast</button></div>
+      <div style="margin-top:14px"><button class="btn blue" id="vTest">&#128266; Test the Voice</button></div>
+      <p class="muted" style="margin-top:14px">For clearer voices on a Mac or iPad, open System Settings (Settings on iPad) &gt; Accessibility &gt; Spoken Content, and download an English voice marked Enhanced or Premium. On Windows, the Edge browser offers clear voices marked Natural.</p>
+      <div class="msg ok" id="vMsg"></div>
     </div>
 
     <div id="tFamily" class="hidden">
@@ -362,8 +372,8 @@ $("adminDone").onclick=()=>{ pin=""; location.reload(); };
 document.querySelectorAll("#aTabs button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
 function tab(t){
   document.querySelectorAll("#aTabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
-  ["kids","today","reports","family"].forEach(x=>$("t"+x[0].toUpperCase()+x.slice(1)).classList.toggle("hidden",x!==t));
-  if(t==="kids") renderKidRows(); if(t==="today") renderToday(); if(t==="reports") setupReports(); if(t==="family") renderFamily();
+  ["kids","today","reports","voice","family"].forEach(x=>$("t"+x[0].toUpperCase()+x.slice(1)).classList.toggle("hidden",x!==t));
+  if(t==="kids") renderKidRows(); if(t==="today") renderToday(); if(t==="reports") setupReports(); if(t==="voice") renderVoice(); if(t==="family") renderFamily();
 }
 function openAdmin(){ const fam=P.family(); $("aFam").textContent=fam.name; show("vAdmin"); tab("kids"); }
 
@@ -470,6 +480,20 @@ $("rGo").onclick=async()=>{
   });
   $("rOut").innerHTML=html||'<p class="muted">No children to show.</p>';
 };
+
+/* voice */
+function renderVoice(){
+  const vs=P.voiceList(), cur=P.voice(), saved=P.LS.get("pp_voice",null);
+  if(!vs.length){ $("vSel").innerHTML="<option>No voices found on this device</option>"; return; }
+  $("vSel").innerHTML='<option value="">Best available ('+esc(cur?cur.name:"none")+')</option>'+vs.map(v=>`<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join("");
+  $("vSel").value=saved&&vs.some(v=>v.name===saved)?saved:"";
+  const sp=P.LS.get("pp_speed","normal");
+  document.querySelectorAll("#vSpeed button").forEach(b=>b.classList.toggle("on",b.dataset.s===sp));
+}
+if("speechSynthesis" in window) speechSynthesis.addEventListener("voiceschanged",()=>{ if(!$("tVoice").classList.contains("hidden")) renderVoice(); });
+$("vSel").onchange=()=>{ if($("vSel").value) P.LS.set("pp_voice",$("vSel").value); else P.LS.del("pp_voice"); $("vMsg").textContent="\u2714 Saved for this device."; $("vTest").click(); };
+document.querySelectorAll("#vSpeed button").forEach(b=>b.onclick=()=>{ P.LS.set("pp_speed",b.dataset.s); renderVoice(); $("vMsg").textContent="\u2714 Saved for this device."; });
+$("vTest").onclick=()=>P.speak(["necessary","necessary","Please spell the word necessary."],0.8,900);
 
 /* family */
 async function renderFamily(){
