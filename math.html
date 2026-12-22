@@ -23,7 +23,7 @@
   :root{--navy:#1d3557;--cream:#fdf6e9;--blue:#1f6fd1;--gold:#f4b400;--orange:#e86a10;--ink:#1b2333;--muted:#5b6578;--sky:#a8dadc;--line:#e3dccd}
   *{box-sizing:border-box} html,body{margin:0}
   body{font-family:'Fredoka',system-ui,sans-serif;color:var(--ink);background:var(--cream);min-height:100vh}
-  .wrap{max-width:780px;margin:0 auto;padding:18px 16px 48px}
+  .wrap{max-width:1000px;margin:0 auto;padding:18px 16px 48px}
   header{text-align:center;margin-bottom:14px} header h1{font-size:clamp(28px,6vw,42px);margin:6px 0 2px;color:var(--navy)} header p{margin:0;color:var(--muted)}
   .panel{background:#fff;border:3px solid var(--navy);border-radius:22px;padding:22px;box-shadow:0 6px 0 var(--navy)}
   h2{margin:0 0 12px;color:var(--navy)}
@@ -31,10 +31,14 @@
   .chips{display:flex;flex-wrap:wrap;gap:10px}
   .chip{font:inherit;font-size:17px;padding:9px 15px;border-radius:999px;cursor:pointer;border:3px solid var(--navy);background:#fff;color:var(--navy);font-weight:500}
   .chip[aria-pressed="true"]{background:var(--navy);color:#fff} .chip[aria-pressed="true"]::before{content:"\2714  "}
-  .levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
-  .levels .chip{border-radius:14px;text-align:left;font-size:15px}
+  .lvrow{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;padding:6px 0;border-bottom:2px dashed var(--line)}
+  .lvrow:last-child{border-bottom:0}
+  .levels{display:flex;flex-wrap:wrap;gap:8px}
+  .levels .chip{border-radius:14px;text-align:left;font-size:15px;flex:1 1 200px}
+  .optrow{display:flex;flex-wrap:wrap;gap:10px 40px}
+  @media (max-width:600px){ .lvrow{grid-template-columns:1fr;gap:4px} }
   .levels .chip small{display:block;opacity:.8;font-size:13px}
-  .lvl-g{font-size:14px;font-weight:700;color:var(--muted);margin:12px 0 6px;text-transform:uppercase;letter-spacing:1px}
+  .lvl-g{font-size:14px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
   .btn{font:inherit;font-size:20px;font-weight:600;padding:12px 24px;border-radius:16px;cursor:pointer;border:3px solid var(--navy);background:var(--gold);color:var(--ink);box-shadow:0 4px 0 var(--navy)}
   .btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--navy)} .btn.light{background:#fff} .btn.blue{background:var(--blue);color:#fff} .btn.small{font-size:16px;padding:8px 14px}
   .hidden{display:none !important} .center{text-align:center}
@@ -73,10 +77,12 @@
 
   <section id="setup" class="panel">
     <div class="group"><div class="label">Choose a level <span id="myLvl" style="color:var(--muted);font-weight:400"></span></div><div id="levels"></div></div>
+    <div class="optrow">
     <div class="group"><div class="label">How do you want to answer?</div>
       <div class="chips" data-key="mode"><button class="chip" data-val="pick">&#128070; Pick the Answer</button><button class="chip" data-val="type">&#9000;&#65039; Type the Answer</button></div></div>
     <div class="group"><div class="label">How many problems?</div>
       <div class="chips" data-key="count"><button class="chip" data-val="10">10</button><button class="chip" data-val="20">20</button></div></div>
+    </div>
     <div class="center"><button class="btn" id="startBtn">Start &#9654;</button></div>
     <div class="legal-links"><a href="#" data-legal="about">About</a> &bull; <a href="#" data-legal="privacy">Privacy</a> &bull; <a href="#" data-legal="terms">Terms</a></div>
   </section>
@@ -167,7 +173,7 @@
   </div>
 </div>
 
-<script src="portal.js?v=4"></script>
+<script src="portal.js?v=5"></script>
 <script>
 /* ---------- levels ---------- */
 const ri=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
@@ -223,9 +229,9 @@ const save=()=>P.LS.set(SKEY,settings);
 $("myLvl").textContent="(\u2B50 = your level)";
 function paintLevels(){
   let html="", g=null;
-  LEVELS.forEach(l=>{ if(l.grade!==g){ if(g!==null) html+="</div>"; g=l.grade; html+=`<div class="lvl-g">${esc(P.gradeName(g))}${g===6?" and up":""}</div><div class="levels">`; }
+  LEVELS.forEach(l=>{ if(l.grade!==g){ if(g!==null) html+="</div></div>"; g=l.grade; html+=`<div class="lvrow"><div class="lvl-g">${esc(P.gradeName(g))}${g===6?" and up":""}</div><div class="levels">`; }
     html+=`<button class="chip" data-lv="${l.id}" aria-pressed="${l.id===settings.level}">${l.id===myLevel?"\u2B50 ":""}${esc(l.name)}</button>`; });
-  $("levels").innerHTML=html+"</div>";
+  $("levels").innerHTML=html+"</div></div>";
   document.querySelectorAll("[data-lv]").forEach(b=>b.onclick=()=>{ settings.level=b.dataset.lv; save(); paintLevels(); });
 }
 paintLevels();

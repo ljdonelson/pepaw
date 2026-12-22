@@ -189,27 +189,42 @@ PP.cheer = (msg, ms) => {
     cheerEl.innerHTML='<div class="pp-say"></div><img src="pepaw.png" alt="PePaw waving">';
     cheerEl.onclick=()=>cheerEl.classList.remove("pp-up");
     document.body.appendChild(cheerEl);
+    // leaving the results screen (tapping any button or link) sends PePaw away too
+    document.addEventListener("pointerdown",e=>{ if(cheerEl.classList.contains("pp-up") && !cheerEl.contains(e.target) && e.target.closest("button,a,.choice,.chip")) cheerEl.classList.remove("pp-up"); },true);
   }
   cheerEl.querySelector(".pp-say").textContent=msg;
   clearTimeout(cheerTimer);
   requestAnimationFrame(()=>requestAnimationFrame(()=>cheerEl.classList.add("pp-up")));
-  cheerTimer=setTimeout(()=>cheerEl.classList.remove("pp-up"), ms||5500);
+  cheerTimer=setTimeout(()=>cheerEl.classList.remove("pp-up"), ms||9000);   // about 9 seconds, or until tapped
 };
-const pickOne = a => a[Math.floor(Math.random()*a.length)];
+/* PePaw's messages: five for each kind of result; never the same one twice in a row */
+PP.MESSAGES = {
+  perfect:["Perfect score, {n}! PePaw is so proud of you!","Every single one right, {n}! You are a superstar!","100 percent, {n}! Give PePaw a high five!","Wow, {n}! Not one miss! Amazing work!","Perfect, {n}! You really know your stuff!"],
+  great:["Great job, {n}! PePaw is proud of you!","Fantastic work, {n}! Almost perfect!","Way to go, {n}! You are on fire!","Super job, {n}! Your hard work is paying off!","Outstanding, {n}! Keep shining!"],
+  good:["Good job, {n}! Keep it up!","Nice work, {n}! You are getting stronger!","Well done, {n}! A little more practice and you will ace it!","That was good, {n}! PePaw is proud of your effort!","Solid work, {n}! Keep climbing!"],
+  tryagain:["Nice try, {n}! Practice makes perfect!","Keep going, {n}! Every try makes you smarter!","Do not give up, {n}! You can do this!","Good effort, {n}! Practice the tricky ones and try again!","Mistakes help us learn, {n}! Give it another try!"],
+  study:["Good studying, {n}!","Way to practice, {n}!","Learning new things is great, {n}!","Nice studying, {n}! You are building a strong brain!","Keep learning, {n}! PePaw loves to see it!"],
+  goal:["You met today's goal, {n}! \u2B50","Goal reached, {n}! PePaw is proud of you! \u2B50","Daily goal done, {n}! Way to stick with it! \u2B50","You did it, {n}! That is today's goal! \u2B50","Today's goal is complete, {n}! Super job! \u2B50"],
+  timeup:["Great work today, {n}! See you next time!","What a great day of learning, {n}! See you next time!","You worked hard today, {n}! Time to rest your brain!","PePaw is proud of you, {n}! Come back next time!","That is all for today, {n}! Go have some fun!"]
+};
+PP.message = (kind, name) => {
+  const list=PP.MESSAGES[kind]||PP.MESSAGES.good, key="pp_lastmsg_"+kind;
+  let i=Math.floor(Math.random()*list.length);
+  const last=LS.get(key,-1); if(list.length>1 && i===last) i=(i+1)%list.length;
+  LS.set(key,i);
+  return list[i].replace(/\{n\}/g,name||"");
+};
 function roundCheer(kid, score, total){
-  const n=kid.name, pct=total?score/total:0;
-  if(!total) return pickOne([`Good studying, ${n}!`,`Way to practice, ${n}!`]);
-  if(pct>=1) return pickOne([`Perfect score, ${n}! PePaw is so proud of you!`,`Every one right, ${n}! Amazing!`]);
-  if(pct>=0.9) return pickOne([`Great job, ${n}! PePaw is proud of you!`,`Wow, ${n}! That was great!`]);
-  if(pct>=0.7) return pickOne([`Good job, ${n}! Keep it up!`,`Nice work, ${n}!`]);
-  return pickOne([`Nice try, ${n}! Practice makes perfect!`,`Keep going, ${n}! You are getting better!`]);
+  if(!total) return PP.message("study",kid.name);
+  const pct=score/total;
+  return PP.message(pct>=1?"perfect":pct>=0.9?"great":pct>=0.7?"good":"tryagain", kid.name);
 }
 /* cheer once when today's goal is first met */
 function goalCheck(){
   const kid=PP.kid(); if(!kid||!kid.goal) return;
   const key="pp_goalcheer_"+kid.id, d=PP.today();
   if(LS.get(key,"")===d) return;
-  if(PP.secondsToday(kid)/60>=kid.goal){ LS.set(key,d); setTimeout(()=>PP.cheer(`You met today's goal, ${kid.name}! \u2B50`,6000),400); }
+  if(PP.secondsToday(kid)/60>=kid.goal){ LS.set(key,d); setTimeout(()=>PP.cheer(PP.message("goal",kid.name)),400); }
 }
 PP._goalCheck=goalCheck;
 
@@ -221,7 +236,7 @@ PP.record = r => {
   pushEvent(fam,{t:"round",date:PP.today(),ts:Date.now(),kid:kid.id,name:kid.name,game:gameId,subject:g.subject||"",mode:r.mode||"",detail:r.detail||"",score:+r.score||0,total:+r.total||0,sec:roundSec,missed:(r.missed||[]).slice(0,40).join("; "),level:r.level||""});
   roundSec=0;
   PP.flush();
-  if(!overPending){ PP.cheer(roundCheer(kid,+r.score||0,+r.total||0)); setTimeout(goalCheck,6200); }
+  if(!overPending){ PP.cheer(roundCheer(kid,+r.score||0,+r.total||0)); setTimeout(goalCheck,9600); }
   if(overPending) lockNow();
 };
 
@@ -302,8 +317,9 @@ function lockNow(){
   commitPending(); PP.flush();
   const kid=PP.kid(); injectStyles();
   const ov=document.createElement("div"); ov.id="pp-lock";
-  ov.innerHTML=`<div class="pp-box"><div style="font-size:54px">\u23F0</div><h2>Time is up for today</h2>
-    <p>Great work, ${PP.esc(kid?kid.name:"")}! You played ${fmtMin(PP.secondsToday(kid)/60)} today. Come back tomorrow for more.</p>
+  ov.innerHTML=`<div class="pp-box"><img src="pepaw.png" alt="PePaw waving" style="height:170px;width:auto;display:block;margin:-6px auto 4px"><h2>\u23F0 Time is up for today</h2>
+    <p style="font-size:21px;font-weight:600;color:#1d3557">"${PP.esc(PP.message("timeup",kid?kid.name:""))}"<br><span style="font-size:16px;font-weight:400;color:#5b6578">PePaw</span></p>
+    <p>You played ${fmtMin(PP.secondsToday(kid)/60)} today.</p>
     <a class="pp-btn" href="index.html">\uD83C\uDFE0 Back to All Games</a>
     <div style="margin-top:16px;border-top:2px dashed #ccc;padding-top:12px"><div style="font-weight:600;margin-bottom:6px">Grown-up: add 15 minutes</div>
     <input class="pp-pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" id="pp-pin"> <button class="pp-btn pp-light" id="pp-add">Add Time</button>
