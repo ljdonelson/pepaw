@@ -339,22 +339,38 @@ PP.voice = () => {
 };
 PP.speed = () => PP.SPEEDS[LS.get("pp_speed","normal")] || 1;
 let speakTimer=null;
+/* wait (briefly) for the browser's voice list, which Chrome loads a moment after the page opens */
+function withVoices(cb){
+  if(PP.voiceList().length) return cb();
+  let done=false; const go=()=>{ if(done) return; done=true; cb(); };
+  try{ speechSynthesis.addEventListener("voiceschanged",go,{once:true}); }catch(e){}
+  setTimeout(go,2000);
+}
 /* speak one or more phrases in order, with a pause between them */
 PP.speak = (parts, rate, gap) => {
   if(!("speechSynthesis" in window)) return;
   parts = Array.isArray(parts) ? parts : [parts];
-  speechSynthesis.cancel(); clearTimeout(speakTimer);
-  const v=PP.voice(), r=(rate||0.9)*PP.speed();
-  let i=0;
-  const next=()=>{
-    if(i>=parts.length) return;
-    const u=new SpeechSynthesisUtterance(parts[i++]);
-    u.rate=r; u.lang=(v&&v.lang)||"en-US"; try{ if(v) u.voice=v; }catch(e){}
-    u.onend=()=>{ speakTimer=setTimeout(next, gap||700); };
-    speechSynthesis.speak(u);
-  };
-  speakTimer=setTimeout(next,60);   // a short wait avoids a Chrome bug after cancel()
+  clearTimeout(speakTimer);
+  const busy = speechSynthesis.speaking || speechSynthesis.pending;
+  if(busy) speechSynthesis.cancel();
+  withVoices(()=>{
+    const v=PP.voice(), r=(rate||0.9)*PP.speed();
+    let i=0;
+    const next=()=>{
+      if(i>=parts.length) return;
+      const u=new SpeechSynthesisUtterance(parts[i++]);
+      u.rate=r; u.lang=(v&&v.lang)||"en-US"; try{ if(v) u.voice=v; }catch(e){}
+      u.onend=()=>{ speakTimer=setTimeout(next, gap||700); };
+      speechSynthesis.speak(u);
+    };
+    if(busy) speakTimer=setTimeout(next,80);   // Chrome can drop speech started right after cancel()
+    else next();                               // speak at once, so tablets allow it
+  });
 };
 PP.stopSpeaking = () => { clearTimeout(speakTimer); if("speechSynthesis" in window) speechSynthesis.cancel(); };
-if("speechSynthesis" in window){ speechSynthesis.getVoices(); speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged",()=>{}); }
+if("speechSynthesis" in window){
+  speechSynthesis.getVoices();   // start loading the voice list right away
+  // tablets only allow speech after a tap: unlock it on the first tap
+  addEventListener("pointerdown",function unlock(){ try{ const u=new SpeechSynthesisUtterance(" "); u.volume=0; speechSynthesis.speak(u); }catch(e){} removeEventListener("pointerdown",unlock); },{once:true});
+}
 })();
