@@ -16,6 +16,7 @@ Free learning games for the grandchildren, from pre-K through 8th grade, with da
 | `portal.js` | Shared code: the current child, the daily timer, and saving to the family's Google Sheet |
 | `schedule.json` | School spelling calendar (first new week and skipped weeks) |
 | `OFL.txt` | Font license |
+| `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `manifest.webmanifest` | The PePaw icon for browser tabs and home screens |
 
 `Code.gs` is not uploaded here. It is pasted into each family's Google Sheet.
 

@@ -3,6 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1d3557">
+<meta name="apple-mobile-web-app-title" content="PePaw Games">
 <title>PePaw's Learning Games</title>
 <style>
 /* Fredoka, Copyright 2016 The Fredoka Project Authors. SIL Open Font License 1.1 (see OFL.txt) */
@@ -79,6 +85,7 @@
 </style>
 </head>
 <body>
+<a href="index.html" id="startLink" class="btn light small hidden" style="position:absolute;top:12px;left:12px;z-index:5">&#11013; Start</a>
 <div class="wrap">
   <header>
     <div style="font-size:26px;letter-spacing:6px" aria-hidden="true">&#9733; &#9733; &#9733;</div>
@@ -271,7 +278,7 @@
 <script>
 const P = window.PePaw, $ = id => document.getElementById(id), esc = P.esc;
 const VIEWS = ["vWelcome","vWho","vHome","vPin","vAdmin"];
-function show(v){ VIEWS.forEach(x=>$(x).classList.toggle("hidden",x!==v)); window.scrollTo(0,0); }
+function show(v){ VIEWS.forEach(x=>$(x).classList.toggle("hidden",x!==v)); $("startLink").classList.toggle("hidden",!(v==="vPin"||v==="vAdmin")); window.scrollTo(0,0); }
 let pin = "";   // grown-up PIN for this visit only
 
 /* ---------- start-up ---------- */
@@ -317,7 +324,12 @@ $("famSelect").onchange=()=>{ P.setFamily($("famSelect").value); location.reload
 let barMounted=false;
 function goHome(){
   const kid=P.kid(); if(!kid) return goWho();
-  if(!barMounted){ P.mountBar("portal",{hideHome:true}); barMounted=true; }
+  if(!barMounted){
+    P.mountBar("portal");
+    const h=document.querySelector("#pp-bar .pp-home");   // on the home page, the top-left button goes back to the start
+    if(h){ h.innerHTML="&#11013; Start"; h.onclick=e=>{ e.preventDefault(); P.LS.del("pp_kid"); location.href="index.html"; }; }
+    barMounted=true;
+  }
   $("hAv").textContent=kid.avatar||"\u2B50";
   $("hHello").textContent="Hi, "+kid.name+"!";
   renderHomeTime();
