@@ -180,6 +180,39 @@ PP.startTimer = game => {
 addEventListener("pagehide",()=>commitPending());
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ commitPending(); PP.flush(); } });
 
+/* ---------- PePaw cheers ---------- */
+let cheerEl=null, cheerTimer=null;
+PP.cheer = (msg, ms) => {
+  injectStyles();
+  if(!cheerEl){
+    cheerEl=document.createElement("div"); cheerEl.id="pp-cheer"; cheerEl.setAttribute("role","status");
+    cheerEl.innerHTML='<div class="pp-say"></div><img src="pepaw.png" alt="PePaw waving">';
+    cheerEl.onclick=()=>cheerEl.classList.remove("pp-up");
+    document.body.appendChild(cheerEl);
+  }
+  cheerEl.querySelector(".pp-say").textContent=msg;
+  clearTimeout(cheerTimer);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>cheerEl.classList.add("pp-up")));
+  cheerTimer=setTimeout(()=>cheerEl.classList.remove("pp-up"), ms||5500);
+};
+const pickOne = a => a[Math.floor(Math.random()*a.length)];
+function roundCheer(kid, score, total){
+  const n=kid.name, pct=total?score/total:0;
+  if(!total) return pickOne([`Good studying, ${n}!`,`Way to practice, ${n}!`]);
+  if(pct>=1) return pickOne([`Perfect score, ${n}! PePaw is so proud of you!`,`Every one right, ${n}! Amazing!`]);
+  if(pct>=0.9) return pickOne([`Great job, ${n}! PePaw is proud of you!`,`Wow, ${n}! That was great!`]);
+  if(pct>=0.7) return pickOne([`Good job, ${n}! Keep it up!`,`Nice work, ${n}!`]);
+  return pickOne([`Nice try, ${n}! Practice makes perfect!`,`Keep going, ${n}! You are getting better!`]);
+}
+/* cheer once when today's goal is first met */
+function goalCheck(){
+  const kid=PP.kid(); if(!kid||!kid.goal) return;
+  const key="pp_goalcheer_"+kid.id, d=PP.today();
+  if(LS.get(key,"")===d) return;
+  if(PP.secondsToday(kid)/60>=kid.goal){ LS.set(key,d); setTimeout(()=>PP.cheer(`You met today's goal, ${kid.name}! \u2B50`,6000),400); }
+}
+PP._goalCheck=goalCheck;
+
 /* ---------- record a finished round ---------- */
 PP.record = r => {
   const fam=PP.family(), kid=PP.kid(); if(!fam||!kid) return;
@@ -188,6 +221,7 @@ PP.record = r => {
   pushEvent(fam,{t:"round",date:PP.today(),ts:Date.now(),kid:kid.id,name:kid.name,game:gameId,subject:g.subject||"",mode:r.mode||"",detail:r.detail||"",score:+r.score||0,total:+r.total||0,sec:roundSec,missed:(r.missed||[]).slice(0,40).join("; "),level:r.level||""});
   roundSec=0;
   PP.flush();
+  if(!overPending){ PP.cheer(roundCheer(kid,+r.score||0,+r.total||0)); setTimeout(goalCheck,6200); }
   if(overPending) lockNow();
 };
 
@@ -218,7 +252,14 @@ function injectStyles(){
   .pp-btn{font:inherit;font-size:18px;font-weight:700;padding:10px 18px;border-radius:14px;cursor:pointer;border:3px solid #1d3557;background:#f4b400;color:#1b2333;margin:6px;text-decoration:none;display:inline-block}
   .pp-btn.pp-light{background:#fff}
   .pp-pin{font:inherit;font-size:22px;width:150px;text-align:center;padding:8px;border:3px solid #1d3557;border-radius:12px;letter-spacing:6px}
-  @media (max-width:520px){ #pp-timer .pp-track{width:60px} #pp-bar .pp-who{font-size:15px} }`;
+  @media (max-width:520px){ #pp-timer .pp-track{width:60px} #pp-bar .pp-who{font-size:15px} }
+  #pp-cheer{position:fixed;right:10px;bottom:0;z-index:150;display:flex;align-items:flex-end;gap:4px;cursor:pointer;transform:translateY(110%);transition:transform .45s cubic-bezier(.2,1.3,.4,1);font-family:'Fredoka',system-ui,sans-serif;pointer-events:none}
+  #pp-cheer.pp-up{transform:translateY(0);pointer-events:auto}
+  #pp-cheer img{height:210px;width:auto;display:block;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
+  #pp-cheer .pp-say{background:#fff;border:4px solid #1d3557;border-radius:22px;padding:12px 16px;font-size:22px;font-weight:700;color:#1d3557;max-width:240px;margin-bottom:150px;position:relative;box-shadow:0 4px 0 #1d3557}
+  #pp-cheer .pp-say:after{content:"";position:absolute;right:-18px;bottom:18px;border:10px solid transparent;border-left:14px solid #1d3557}
+  @media (max-width:520px){ #pp-cheer img{height:150px} #pp-cheer .pp-say{font-size:18px;max-width:180px;margin-bottom:100px} }
+  @media (prefers-reduced-motion:reduce){ #pp-cheer{transition:none} }`;
   document.head.appendChild(s);
 }
 function renderBar(){
