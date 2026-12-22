@@ -1,0 +1,316 @@
+/* PePaw's Learning Games: shared portal library
+   (c) 2026 L J Donelson. All rights reserved.
+   Knows the family and the child who is playing, keeps the daily timer,
+   records each round, and syncs with the family's Google Sheet. */
+(function(){
+"use strict";
+const PP = {};
+window.PePaw = PP;
+
+/* ---------- games in the portal ---------- */
+PP.GAMES = [
+  {id:"math",     title:"Math Facts",                    icon:"\u2795",          subject:"Math",                 file:"math.html",       grades:[-1,8], desc:"Practice math at your level, from counting to fractions."},
+  {id:"spelling", title:"Spelling and Word Meanings",    icon:"\uD83D\uDCDA",    subject:"Reading and Spelling", file:"spelling.html",   grades:[4,8],  desc:"Weekly spelling words, meanings, and word parts."},
+  {id:"map",      title:"States and Capitals Map",       icon:"\uD83D\uDDFA\uFE0F", subject:"Social Studies",    file:"map.html",        grades:[3,8],  desc:"Find states, name capitals, and place states on the map."},
+  {id:"flash",    title:"States and Capitals Flashcards",icon:"\uD83C\uDCCF",    subject:"Social Studies",       file:"flashcards.html", grades:[3,8],  desc:"Flip cards and quick quizzes on states and capitals."}
+];
+PP.SUBJECTS = ["Math","Reading and Spelling","Social Studies"];
+PP.GRADES = [[-1,"Pre-K"],[0,"Kindergarten"],[1,"1st grade"],[2,"2nd grade"],[3,"3rd grade"],[4,"4th grade"],[5,"5th grade"],[6,"6th grade"],[7,"7th grade"],[8,"8th grade"]];
+PP.gradeName = g => (PP.GRADES.find(x=>x[0]===+g)||[0,"Grade "+g])[1];
+PP.AVATARS = ["\uD83E\uDD8A","\uD83D\uDC3B","\uD83D\uDC2F","\uD83E\uDD81","\uD83D\uDC38","\uD83D\uDC27","\uD83E\uDD84","\uD83D\uDC36","\uD83D\uDC31","\uD83D\uDC35","\uD83D\uDC22","\uD83E\uDD8B","\uD83D\uDC1D","\uD83D\uDC2C","\uD83E\uDD85","\uD83D\uDE80","\u26BD","\uD83C\uDFC0","\uD83C\uDF38","\u2B50"];
+PP.DEFAULT_KID = {goal:15, limitSchool:30, limitWeekend:45, warn:5, games:null, spelling:{type:"school"}, math:null};
+
+/* ---------- small helpers ---------- */
+const LS = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+PP.LS = LS;
+const pad = n => String(n).padStart(2,"0");
+PP.isoDate = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+PP.today = () => PP.isoDate(new Date());
+PP.uid = () => Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-4);
+PP.esc = t => String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const isWeekend = d => d.getDay()===0 || d.getDay()===6;
+
+/* simple text hash for PINs kept on a device (not for real secrets) */
+PP.hash = s => { let h=2166136261; s="pepaw:"+s; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); };
+
+/* ---------- families on this device ---------- */
+PP.families = () => LS.get("pp_families",[]);
+PP.saveFamilies = f => LS.set("pp_families",f);
+PP.family = () => { const id=LS.get("pp_family",null), fs=PP.families(); return fs.find(f=>f.id===id) || fs[0] || null; };
+PP.setFamily = id => { LS.set("pp_family",id); LS.del("pp_kid"); };
+PP.addFamily = fam => { const fs=PP.families().filter(f=>!(f.url&&f.url===fam.url&&f.code===fam.code)); fs.push(fam); PP.saveFamilies(fs); LS.set("pp_family",fam.id); return fam; };
+PP.removeFamily = id => { PP.saveFamilies(PP.families().filter(f=>f.id!==id)); ["cache","queue","local","srv"].forEach(k=>LS.del("pp_"+k+"_"+id)); LS.del("pp_family"); LS.del("pp_kid"); };
+PP.isLocal = fam => !(fam && fam.url);
+
+/* setup links: index.html?join=... (carries family name, script address, family code) */
+PP.decodeJoin = s => { try{ const j=JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g,"+").replace(/_/g,"/"))))); if(j.u&&j.c) return {name:j.n||"Family",url:j.u,code:j.c}; }catch(e){} return null; };
+PP.encodeJoin = f => btoa(unescape(encodeURIComponent(JSON.stringify({n:f.name,u:f.url,c:f.code})))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+
+/* ---------- local-only families keep everything here ---------- */
+const localStore = fam => LS.get("pp_local_"+fam.id,{kids:[],rounds:[],time:[],extra:[],pin:null,emails:""});
+const saveLocal = (fam,s) => LS.set("pp_local_"+fam.id,s);
+
+/* ---------- server calls (Google Apps Script web app) ---------- */
+PP.call = async (fam, body, opts) => {
+  const r = await fetch(fam.url, {method:"POST", body:JSON.stringify(Object.assign({code:fam.code},body)), headers:{"Content-Type":"text/plain;charset=utf-8"}, redirect:"follow", keepalive:!!(opts&&opts.keepalive)});
+  const j = await r.json();
+  if(!j.ok) throw new Error(j.error||"Request failed");
+  return j;
+};
+
+/* ---------- family data: kids and today's totals ---------- */
+PP.cache = fam => LS.get("pp_cache_"+fam.id,{kids:[],familyName:fam.name,today:{date:"",secs:{},extra:{}}});
+function setCache(fam,c){ LS.set("pp_cache_"+fam.id,c); }
+function applyState(fam,st){
+  const c=PP.cache(fam);
+  c.kids=(st.kids||[]).map(k=>Object.assign({},PP.DEFAULT_KID,k));
+  if(st.familyName){ c.familyName=st.familyName; }
+  if(st.today) c.today=st.today;
+  c.updated=Date.now(); setCache(fam,c); return c;
+}
+PP.kids = fam => {
+  fam = fam||PP.family(); if(!fam) return [];
+  if(PP.isLocal(fam)) return localStore(fam).kids.filter(k=>k.active!==false).map(k=>Object.assign({},PP.DEFAULT_KID,k));
+  return PP.cache(fam).kids.filter(k=>k.active!==false);
+};
+PP.refresh = async fam => {
+  fam = fam||PP.family(); if(!fam||PP.isLocal(fam)) return null;
+  await PP.flush(fam);
+  const st = await PP.call(fam,{a:"state",date:PP.today()});
+  return applyState(fam,st);
+};
+
+/* ---------- the child who is playing ---------- */
+PP.kid = () => { const fam=PP.family(); if(!fam) return null; const id=LS.get("pp_kid",null); return PP.kids(fam).find(k=>k.id===id)||null; };
+PP.setKid = id => LS.set("pp_kid",id);
+PP.gamesFor = kid => PP.GAMES.filter(g => kid.games&&kid.games.length ? kid.games.includes(g.id) : (+kid.grade>=g.grades[0] && +kid.grade<=g.grades[1]));
+
+/* ---------- event queue (time and rounds), synced when online ---------- */
+const qKey = fam => "pp_queue_"+fam.id;
+PP.queue = fam => LS.get(qKey(fam),[]);
+let inflight=0;   // events at the front of the queue that are being sent right now
+function pushEvent(fam,ev){
+  ev.id = ev.id || PP.uid();
+  if(PP.isLocal(fam)){
+    const s=localStore(fam);
+    if(ev.t==="time"){ const last=s.time[s.time.length-1]; if(last&&last.date===ev.date&&last.kid===ev.kid&&last.game===ev.game) last.sec+=ev.sec; else s.time.push(ev); }
+    else if(ev.t==="round") s.rounds.push(ev); else if(ev.t==="extra") s.extra.push(ev);
+    saveLocal(fam,s); return;
+  }
+  const q=PP.queue(fam), last=q[q.length-1];
+  if(ev.t==="time" && last && q.length>inflight && last.t==="time" && last.date===ev.date && last.kid===ev.kid && last.game===ev.game) last.sec+=ev.sec;
+  else q.push(ev);
+  LS.set(qKey(fam),q);
+}
+let flushing=null;
+PP.flush = async (fam,opts) => {
+  fam=fam||PP.family(); if(!fam||PP.isLocal(fam)) return;
+  if(flushing) return flushing;
+  const q=PP.queue(fam); if(!q.length) return;
+  inflight=q.length;
+  flushing=(async()=>{
+    try{
+      const st=await PP.call(fam,{a:"sync",events:q,date:PP.today()},opts);
+      const rest=PP.queue(fam).slice(q.length); LS.set(qKey(fam),rest);
+      applyState(fam,st);
+    }catch(e){ /* offline: keep the queue for later */ }
+    finally{ flushing=null; inflight=0; }
+  })();
+  return flushing;
+};
+
+/* ---------- today's minutes for a child (all devices) ---------- */
+PP.secondsToday = (kid,fam) => {
+  fam=fam||PP.family(); const d=PP.today(); if(!kid||!fam) return 0;
+  if(PP.isLocal(fam)) return localStore(fam).time.filter(e=>e.date===d&&e.kid===kid.id).reduce((a,e)=>a+e.sec,0) + (pend.kid===kid.id?pend.sec:0);
+  const c=PP.cache(fam), srv=c.today&&c.today.date===d ? (c.today.secs[kid.id]||0) : 0;
+  const unsynced=PP.queue(fam).filter(e=>e.t==="time"&&e.date===d&&e.kid===kid.id).reduce((a,e)=>a+e.sec,0);
+  return srv+unsynced+(pend.kid===kid.id?pend.sec:0);
+};
+PP.extraToday = (kid,fam) => {
+  fam=fam||PP.family(); const d=PP.today(); if(!kid||!fam) return 0;
+  if(PP.isLocal(fam)) return localStore(fam).extra.filter(e=>e.date===d&&e.kid===kid.id).reduce((a,e)=>a+e.min,0);
+  const c=PP.cache(fam); return (c.today&&c.today.date===d ? (c.today.extra[kid.id]||0) : 0) + PP.queue(fam).filter(e=>e.t==="extra"&&e.date===d&&e.kid===kid.id).reduce((a,e)=>a+e.min,0);
+};
+PP.allowedToday = kid => {
+  const base = isWeekend(new Date()) ? kid.limitWeekend : kid.limitSchool;
+  if(base==null||base==="") return null;
+  return +base + PP.extraToday(kid);
+};
+/* status: under | goal | warn | over */
+PP.status = kid => {
+  const min=PP.secondsToday(kid)/60, allowed=PP.allowedToday(kid), warn=+kid.warn||5, goal=+kid.goal||0;
+  let st = goal && min>=goal ? "goal" : "under";
+  if(allowed!=null){ if(min>=allowed) st="over"; else if(min>=allowed-warn) st="warn"; }
+  return {min, allowed, goal, st, left: allowed==null?null:Math.max(0,allowed-min)};
+};
+
+/* ---------- active-time timer ---------- */
+const IDLE = 60;             // seconds without a tap or key before the timer pauses
+let lastAct = Date.now(), gameId = "portal", running=false;
+const pend = {kid:null, sec:0, game:"portal"};
+let roundSec = 0;            // active seconds since the last recorded round
+function activity(){ lastAct=Date.now(); }
+["pointerdown","keydown","touchstart","wheel","mousemove"].forEach(ev=>addEventListener(ev,activity,{passive:true}));
+function commitPending(){
+  const fam=PP.family(); if(!fam||!pend.kid||pend.sec<1){ pend.sec=0; return; }
+  pushEvent(fam,{t:"time",date:PP.today(),kid:pend.kid,name:(PP.kid()||{}).name||"",game:pend.game,sec:pend.sec,ts:Date.now()});
+  pend.sec=0;
+}
+function tick(){
+  const kid=PP.kid(); if(!kid||!running) return;
+  if(pend.kid!==kid.id){ commitPending(); pend.kid=kid.id; }
+  pend.game=gameId;
+  const active = document.visibilityState==="visible" && (Date.now()-lastAct)/1000 < IDLE && !locked;
+  if(active){ pend.sec++; roundSec++; }
+  if(pend.sec>=30) commitPending();
+  renderBar();
+}
+let syncTimer=null;
+PP.startTimer = game => {
+  gameId=game||"portal"; running=true;
+  if(!PP._t){ PP._t=setInterval(tick,1000); }
+  if(!syncTimer) syncTimer=setInterval(()=>{ commitPending(); PP.flush(); },60000);
+};
+// Unsent minutes wait on the device and go out when the next page opens; the sheet ignores any event it already has.
+addEventListener("pagehide",()=>commitPending());
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ commitPending(); PP.flush(); } });
+
+/* ---------- record a finished round ---------- */
+PP.record = r => {
+  const fam=PP.family(), kid=PP.kid(); if(!fam||!kid) return;
+  commitPending();
+  const g=PP.GAMES.find(x=>x.id===gameId)||{};
+  pushEvent(fam,{t:"round",date:PP.today(),ts:Date.now(),kid:kid.id,name:kid.name,game:gameId,subject:g.subject||"",mode:r.mode||"",detail:r.detail||"",score:+r.score||0,total:+r.total||0,sec:roundSec,missed:(r.missed||[]).slice(0,40).join("; "),level:r.level||""});
+  roundSec=0;
+  PP.flush();
+  if(overPending) lockNow();
+};
+
+/* ---------- the timer bar shown on every page ---------- */
+let bar=null, locked=false, overPending=false, overSince=0;
+const fmtMin = m => { m=Math.floor(m); return m<60 ? m+" min" : Math.floor(m/60)+" hr "+(m%60)+" min"; };
+PP.fmtMin = fmtMin;
+function injectStyles(){
+  if(document.getElementById("pp-style")) return;
+  const s=document.createElement("style"); s.id="pp-style";
+  s.textContent=`
+  #pp-bar{position:sticky;top:0;z-index:80;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;padding:8px 14px;background:#1d3557;color:#fff;font-family:'Fredoka',system-ui,sans-serif;box-shadow:0 2px 0 rgba(0,0,0,.15)}
+  #pp-bar a.pp-home{color:#1d3557;background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;text-decoration:none;font-size:16px;border:2px solid #fff}
+  #pp-bar .pp-who{font-weight:600;font-size:17px}
+  #pp-timer{display:flex;align-items:center;gap:8px;border-radius:999px;padding:5px 12px;font-weight:700;font-size:16px;background:#fff;color:#1d3557;border:3px solid #1f6fd1}
+  #pp-timer .pp-track{width:90px;height:10px;border-radius:999px;background:#dbe7f5;overflow:hidden}
+  #pp-timer .pp-fill{height:100%;background:#1f6fd1;width:0}
+  #pp-timer.pp-goal{border-color:#1f6fd1}
+  #pp-timer.pp-warn{background:#fff1e0;color:#8a3b00;border:3px dashed #e86a10}
+  #pp-timer.pp-warn .pp-fill{background:#e86a10}
+  #pp-timer.pp-over{background:#ffe3e3;color:#8b0000;border:5px solid #c62828}
+  #pp-timer.pp-over .pp-fill{background:#c62828}
+  #pp-note{width:100%;text-align:center;font-weight:600;font-size:16px;background:#ffe3e3;color:#8b0000;border-radius:10px;padding:6px;display:none}
+  #pp-lock{position:fixed;inset:0;z-index:200;background:rgba(27,35,51,.85);display:flex;align-items:center;justify-content:center;padding:16px;font-family:'Fredoka',system-ui,sans-serif}
+  #pp-lock .pp-box{background:#fff;border:5px solid #c62828;border-radius:24px;max-width:460px;width:100%;padding:24px;text-align:center;color:#1b2333}
+  #pp-lock h2{color:#8b0000;margin:6px 0 8px;font-size:30px}
+  #pp-lock p{font-size:18px}
+  .pp-btn{font:inherit;font-size:18px;font-weight:700;padding:10px 18px;border-radius:14px;cursor:pointer;border:3px solid #1d3557;background:#f4b400;color:#1b2333;margin:6px;text-decoration:none;display:inline-block}
+  .pp-btn.pp-light{background:#fff}
+  .pp-pin{font:inherit;font-size:22px;width:150px;text-align:center;padding:8px;border:3px solid #1d3557;border-radius:12px;letter-spacing:6px}
+  @media (max-width:520px){ #pp-timer .pp-track{width:60px} #pp-bar .pp-who{font-size:15px} }`;
+  document.head.appendChild(s);
+}
+function renderBar(){
+  const kid=PP.kid(); if(!bar||!kid) return;
+  const s=PP.status(kid), t=bar.querySelector("#pp-timer"), note=bar.querySelector("#pp-note");
+  t.className = "pp-"+s.st;
+  let label, pct;
+  if(s.st==="over"){ label="\u23F0 Time is up"; pct=100; }
+  else if(s.st==="warn"){ const left=Math.max(1,Math.ceil(s.left)); label="\u26A0\uFE0F "+left+" min left"; pct=100*s.min/s.allowed; }
+  else if(s.st==="goal"){ label="\u2B50 "+fmtMin(s.min)+" today, goal met!"; pct=s.allowed?100*s.min/s.allowed:100; }
+  else { label="\u23F1\uFE0F "+fmtMin(s.min)+" today"; pct=s.goal?100*s.min/s.goal:0; }
+  t.querySelector(".pp-label").textContent=label;
+  t.querySelector(".pp-fill").style.width=Math.min(100,pct)+"%";
+  t.title = (s.goal?"Daily goal: "+s.goal+" min. ":"")+(s.allowed!=null?"Time allowed today: "+s.allowed+" min.":"No daily limit.");
+  if(s.st==="over" && gameId!=="portal" && !locked){
+    if(!overPending){ overPending=true; overSince=Date.now(); }
+    note.style.display="block"; note.textContent="\u23F0 Time is up for today. Finish this round, then it is time to stop.";
+    if(Date.now()-overSince>3*60*1000) lockNow();   // safety: stop after 3 more minutes
+  } else if(s.st!=="over"){ overPending=false; note.style.display="none"; }
+}
+PP.mountBar = (game, opts) => {
+  injectStyles();
+  const kid=PP.kid();
+  gameId=game||"portal";
+  if(!kid){ if(game!=="portal") location.replace("index.html"); return null; }
+  bar=document.createElement("div"); bar.id="pp-bar";
+  bar.innerHTML=`<a class="pp-home" href="index.html">\uD83C\uDFE0 All Games</a><span class="pp-who">${PP.esc(kid.avatar||"\u2B50")} ${PP.esc(kid.name)}</span><span id="pp-timer"><span class="pp-label"></span><span class="pp-track"><span class="pp-fill"></span></span></span><div id="pp-note"></div>`;
+  if(opts&&opts.hideHome) bar.querySelector(".pp-home").style.visibility="hidden";
+  document.body.insertBefore(bar,document.body.firstChild);
+  PP.startTimer(gameId);
+  renderBar();
+  if(game!=="portal"){
+    if(PP.status(kid).st==="over") lockNow();
+    PP.refresh().then(()=>{ renderBar(); if(PP.status(kid).st==="over" && roundSec<5) lockNow(); }).catch(()=>{});
+  }
+  return kid;
+};
+function lockNow(){
+  if(locked) return; locked=true; overPending=false;
+  commitPending(); PP.flush();
+  const kid=PP.kid(); injectStyles();
+  const ov=document.createElement("div"); ov.id="pp-lock";
+  ov.innerHTML=`<div class="pp-box"><div style="font-size:54px">\u23F0</div><h2>Time is up for today</h2>
+    <p>Great work, ${PP.esc(kid?kid.name:"")}! You played ${fmtMin(PP.secondsToday(kid)/60)} today. Come back tomorrow for more.</p>
+    <a class="pp-btn" href="index.html">\uD83C\uDFE0 Back to All Games</a>
+    <div style="margin-top:16px;border-top:2px dashed #ccc;padding-top:12px"><div style="font-weight:600;margin-bottom:6px">Grown-up: add 15 minutes</div>
+    <input class="pp-pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" id="pp-pin"> <button class="pp-btn pp-light" id="pp-add">Add Time</button>
+    <div id="pp-pinmsg" style="min-height:22px;margin-top:6px;color:#8b0000"></div></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector("#pp-add").onclick=async()=>{
+    const ok=await PP.addExtra(kid, 15, ov.querySelector("#pp-pin").value);
+    if(ok){ ov.remove(); locked=false; renderBar(); }
+    else ov.querySelector("#pp-pinmsg").textContent="That PIN did not work. Please try again.";
+  };
+}
+PP.lockNow = lockNow;
+
+/* ---------- grown-up PIN and extra time ---------- */
+PP.checkPin = async pin => {
+  const fam=PP.family(); if(!fam||!pin) return false;
+  if(PP.isLocal(fam)){ const s=localStore(fam); return !!s.pin && s.pin===PP.hash(pin); }
+  try{ await PP.call(fam,{a:"admin",op:"login",pin}); LS.set("pp_pinok_"+fam.id,PP.hash(pin)); return true; }
+  catch(e){ return LS.get("pp_pinok_"+fam.id,null)===PP.hash(pin) && /fetch|network|Failed/i.test(String(e)); }
+};
+PP.addExtra = async (kid, min, pin) => {
+  const fam=PP.family(); if(!kid||!fam) return false;
+  if(!(await PP.checkPin(pin))) return false;
+  pushEvent(fam,{t:"extra",date:PP.today(),kid:kid.id,name:kid.name,min:+min,ts:Date.now()});
+  if(!PP.isLocal(fam)) await PP.flush(fam);
+  return true;
+};
+
+/* ---------- grown-up data access (used by the portal page) ---------- */
+PP.admin = async (op, data, pin) => {
+  const fam=PP.family();
+  if(PP.isLocal(fam)){
+    const s=localStore(fam);
+    if(op==="saveKid"){ const k=data.kid; const i=s.kids.findIndex(x=>x.id===k.id); if(i>=0) s.kids[i]=k; else s.kids.push(k); saveLocal(fam,s); return {ok:true}; }
+    if(op==="rows"){ const f=data.from,t=data.to, inR=e=>e.date>=f&&e.date<=t; return {ok:true,rounds:s.rounds.filter(inR),time:s.time.filter(inR),extra:s.extra.filter(inR),kids:s.kids}; }
+    if(op==="setPin"){ s.pin=PP.hash(data.newPin); saveLocal(fam,s); return {ok:true}; }
+    if(op==="settings"){ if(data&&data.familyName!=null){ fam.name=data.familyName; PP.saveFamilies(PP.families().map(f=>f.id===fam.id?fam:f)); } return {ok:true,familyName:fam.name,emails:""}; }
+    return {ok:true};
+  }
+  await PP.flush(fam);
+  const r=await PP.call(fam,Object.assign({a:"admin",op,pin},data||{}));
+  if(op==="saveKid"||op==="settings") await PP.refresh(fam).catch(()=>{});
+  return r;
+};
+PP.createLocalFamily = (name,pin) => {
+  const fam={id:PP.uid(),name:name||"My Family",url:"",code:""};
+  PP.addFamily(fam);
+  saveLocal(fam,{kids:[],rounds:[],time:[],extra:[],pin:PP.hash(pin),emails:""});
+  return fam;
+};
+})();

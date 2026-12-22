@@ -1,0 +1,5 @@
+{
+  "how_to_use": "Change the date below to the Monday of the first school week after Christmas break. List any weeks with no new spelling list in skip_weeks, using any date in that week. Dates are written year-month-day, for example 2027-03-15.",
+  "first_new_week_opens": "2027-01-04",
+  "skip_weeks": []
+}
